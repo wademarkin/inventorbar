@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Барный учёт</title>
+<meta name="theme-color" content="#0f6b4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Бар">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f0;--card:#fff;--ink:#14261f;--mute:#5d6e67;--line:#d3ddd8;--acc:#0f6b4f;--on:#fff;--low:#b4232f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1a16;--card:#162620;--ink:#e6efea;--mute:#96aaa1;--line:#2a3f36;--acc:#54c79e;--on:#06231a;--low:#ff7a85}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1a16;--card:#162620;--ink:#e6efea;--mute:#96aaa1;--line:#2a3f36;--acc:#54c79e;--on:#06231a;--low:#ff7a85}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Golos Text",system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:20px 14px 40px}
+h1{margin:0 0 4px;font-size:30px;font-weight:800}
+p{color:var(--mute);margin:4px 0 14px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:9px 12px;min-height:42px}
+button{cursor:pointer;font-weight:600}
+.main{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.row>input{flex:1;min-width:140px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.name{flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;overflow-wrap:anywhere}
+small{display:block;color:var(--mute);font-weight:400}
+li input.name{width:auto;text-align:left;border:1px solid var(--line);padding:6px 10px}
+li input:not(.name){width:68px;text-align:center;padding:6px}
+li>.s{width:42px;padding:0;font-size:20px}
+li>.u{width:46px;padding:0;color:var(--acc)}
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);width:min(380px,92vw)}
+dialog label{display:block;margin-bottom:10px;color:var(--mute);font-size:14px}
+dialog label>*{display:block;width:100%;color:var(--ink);margin-top:3px}
+</style>
+</head>
+<body>
+<main>
+<h1>Барный учёт</h1>
+<p id="status">Загружаю…</p>
+<div class="row"><input id="q" type="search" placeholder="Найти позицию" aria-label="Поиск"><button class="main" id="add" disabled>Добавить</button></div>
+<div class="row"><select id="cat" aria-label="Категория"></select></div>
+<ul id="list"></ul>
+<button id="demo" hidden>Заполнить примерами</button>
+<h2>Месяцы</h2>
+<p>Сохрани остатки как отдельный снимок и подпиши его. Файл открывается в Excel и Google Таблицах.</p>
+<div class="row"><input id="ml" maxlength="60" aria-label="Подпись месяца"><button class="main" id="msave" disabled>Сохранить месяц</button></div>
+<ul id="months"></ul>
+<h2>Резервная копия</h2>
+<p>Копия пригодится на всякий случай и для переноса данных.</p>
+<div class="row"><button id="bsave">Сохранить копию</button><button id="bload">Восстановить</button><input id="bfile" type="file" accept=".json" hidden></div>
+</main>
+<dialog id="dlg">
+<label>Название<input id="fn" maxlength="80"></label>
+<label>Категория<select id="fc"></select></label>
+<label>Единица<select id="fu"><option>бут</option><option>шт</option><option>л</option><option>кг</option></select></label>
+<label>Объём бутылки, л (для пересчёта)<input id="fv" type="number" min="0" step="any"></label>
+<label>Остаток<input id="fq" type="number" min="0" step="any"></label>
+<div class="row"><button class="main" id="save">Сохранить</button><button id="close">Отмена</button><button id="del">Удалить</button></div>
+</dialog>
+<script src="config.js"></script>
+<script src="storage.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const CATS=['Крепкий алкоголь','Ликёры и вермуты','Вино и игристое','Пиво','Безалкогольное','Сиропы и соки','Фрукты и гарниш','Расходники'];
+const items=new Map(), queue={};
+let col=null, ready=false, editId=null;
+const num=v=>Math.max(0,Math.round((parseFloat(v)||0)*100)/100);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+$('cat').append(new Option('Все категории',''),...CATS.map(c=>new Option(c)));
+$('fc').append(...CATS.map(c=>new Option(c)));
+
+function write(id,data){
+  if(!col)return;
+  queue[id]=(queue[id]||Promise.resolve()).then(()=>data?col.doc(id).set(data):col.doc(id).delete())
+    .catch(()=>{$('status').textContent='Не сохранилось. Проверь связь и права, потом измени позицию ещё раз.'});
+}
+function put(id,data){items.set(id,data);write(id,data);render()}
+function setQty(id,v){put(id,{...items.get(id),qty:num(v)})}
+
+function render(){
+  if(document.activeElement.closest('#list input'))return;
+  const q=$('q').value.toLowerCase(), c=$('cat').value;
+  const rows=[...items].filter(([,i])=>i.name.toLowerCase().includes(q)&&(!c||i.cat===c))
+    .sort((a,b)=>CATS.indexOf(a[1].cat)-CATS.indexOf(b[1].cat)||a[1].name.localeCompare(b[1].name,'ru'));
+  $('list').replaceChildren(...rows.map(([id,i])=>{
+    const li=el('li'), name=el('button',i.name,'name');
+    const liquid=i.unit==='бут'||i.unit==='л', vol=i.vol||0.7;
+    name.append(el('small',i.cat+(liquid?', бутылка '+String(vol).replace('.',',')+' л':', '+i.unit)));
+    name.onclick=()=>open(id);
+    const step=i.unit==='шт'?1:0.05;
+    const inp=el('input');inp.type='number';inp.min=0;inp.step='any';inp.value=i.qty;inp.setAttribute('aria-label','Остаток: '+i.name);
+    inp.onchange=()=>{const v=inp.value;inp.blur();setQty(id,v)};
+    const btn=(t,d)=>{const b=el('button',t,'s');b.setAttribute('aria-label',t+' '+i.name);b.onclick=()=>setQty(id,items.get(id).qty+d);return b};
+    const unit=el(liquid?'button':'span',i.unit,'u');
+    if(liquid){unit.setAttribute('aria-label','Переключить бутылки и литры: '+i.name);unit.onclick=()=>{const c=items.get(id), toL=c.unit==='бут';put(id,{...c,unit:toL?'л':'бут',qty:Math.round((toL?c.qty*vol:c.qty/vol)*1000)/1000})}}
+    li.append(name,unit,btn('−',-step),inp,btn('+',step));
+    return li;
+  }));
+  $('demo').hidden=!ready||items.size>0;
+  if(ready&&!rows.length)$('list').append(el('p',items.size?'Тут пусто по этому фильтру.':'Пока ни одной позиции. Жми «Добавить».'));
+}
+function open(id){
+  editId=id;
+  const i=items.get(id)||{name:'',cat:$('cat').value||CATS[0],unit:'бут',qty:0};
+  $('fn').value=i.name;$('fc').value=i.cat;$('fu').value=i.unit;$('fq').value=i.qty;$('fv').value=i.vol||0.7;
+  $('del').hidden=!id;$('del').textContent='Удалить';
+  $('dlg').showModal();
+}
+$('add').onclick=()=>open(null);
+$('close').onclick=()=>$('dlg').close();
+$('save').onclick=()=>{
+  const name=$('fn').value.trim();
+  if(!name){$('fn').focus();return}
+  $('dlg').close();
+  put(editId||'i'+Date.now()+Math.random().toString(36).slice(2,6),{name,cat:$('fc').value,unit:$('fu').value,qty:num($('fq').value),vol:num($('fv').value)||0.7});
+};
+$('del').onclick=()=>{
+  if($('del').textContent==='Удалить'){$('del').textContent='Точно удалить?';return}
+  items.delete(editId);write(editId,null);$('dlg').close();render();
+};
+$('q').oninput=$('cat').onchange=render;
+$('demo').onclick=()=>[['Джин',CATS[0],'бут',2.5],['Кампари',CATS[1],'бут',1.8],['Тоник',CATS[4],'шт',8],['Лаймы',CATS[6],'кг',2]]
+  .forEach(([name,cat,unit,qty],n)=>put('demo'+n,{name,cat,unit,qty}));
+
+const months=new Map();
+let mcol=null, dl=null;
+const now=new Date().toLocaleDateString('ru-RU',{month:'long',year:'numeric'}).replace(' г.','');
+$('ml').value=now[0].toUpperCase()+now.slice(1);
+const fail=()=>{$('status').textContent='Месяц не сохранился. Проверь связь и права и попробуй ещё раз.'};
+const cell=v=>{let t=String(v);if(typeof v==='string'&&/^[=+\-@]/.test(t))t="'"+t;else if(typeof v==='number')t=t.replace('.',',');return '"'+t.replace(/"/g,'""')+'"'};
+async function download(m){
+  const rows=[['Категория','Название','Единица','Остаток','Бутылка, л','Всего литров'],...m.rows.map(i=>{const l=i.unit==='бут'||i.unit==='л', v=i.vol||0.7;return [i.cat,i.name,i.unit,i.qty,l?v:'',l?(i.unit==='л'?i.qty:Math.round(i.qty*v*1000)/1000):'']})];
+  try{await dl.save({filename:'Бар '+m.label.replace(/[\\/:*?"<>|]/g,'-')+'.csv',data:'\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\r\n')})}
+  catch{$('status').textContent='Файл не скачался. Нажми «Скачать» ещё раз.'}
+}
+function renderMonths(){
+  if(document.activeElement.closest('#months input'))return;
+  $('months').replaceChildren(...[...months].sort((a,b)=>b[1].at-a[1].at).map(([id,m])=>{
+    const li=el('li'), inp=el('input',null,'name'), get=el('button','Скачать'), del=el('button','Удалить');
+    inp.value=m.label;inp.maxLength=60;inp.setAttribute('aria-label','Подпись');
+    inp.onchange=()=>{const label=inp.value.trim()||m.label;inp.blur();saveMonth(id,{...m,label})};
+    get.hidden=!dl;get.onclick=()=>download(m);
+    del.onclick=()=>{if(del.textContent==='Удалить'){del.textContent='Точно?';return}
+      months.delete(id);renderMonths();if(mcol)mcol.doc(id).delete().catch(fail)};
+    li.append(inp,get,del);return li;
+  }));
+}
+function saveMonth(id,m){months.set(id,m);renderMonths();if(mcol)mcol.doc(id).set(m).catch(fail)}
+$('msave').onclick=()=>{
+  if(!items.size){$('status').textContent='Сначала добавь позиции.';return}
+  saveMonth('m'+Date.now(),{label:$('ml').value.trim()||$('ml').placeholder||'Без подписи',at:Date.now(),rows:[...items.values()].map(i=>({...i}))});
+  $('status').textContent='Месяц сохранён, он в списке внизу.';
+};
+
+function start(note){ready=true;$('msave').disabled=false;$('add').disabled=false;$('status').textContent=note;render()}
+(async()=>{
+  const db=window.platform?await window.platform.use('db'):null;
+  if(window.platform)window.platform.use('downloads').then(d=>{dl=d;renderMonths()});
+  if(!db){start('База недоступна: записи пропадут после закрытия страницы.');return}
+  col=db.collection('items');
+  mcol=db.collection('months');
+  mcol.onSnapshot(s=>{months.clear();s.docs.forEach(d=>months.set(d.id,{...d.data()}));renderMonths()},fail);
+  const timer=setTimeout(()=>{if(!ready)$('status').textContent='База долго не отвечает. Подожди немного.'},10000);
+  col.onSnapshot(s=>{
+    clearTimeout(timer);
+    items.clear();s.docs.forEach(d=>items.set(d.id,{...d.data()}));
+    if(!ready)start(window.platform.synced?'Синхронизируется между устройствами.':'Сохраняется только на этом устройстве.');else render();
+  },()=>{$('status').textContent='Не получилось загрузить базу. Открой страницу заново.'});
+})();
+
+$('bsave').onclick=async()=>{
+  try{await dl.save({filename:'бар-копия.json',data:JSON.stringify({items:[...items],months:[...months]})})}
+  catch{$('status').textContent='Копия не сохранилась.'}
+};
+$('bload').onclick=()=>$('bfile').click();
+$('bfile').onchange=async()=>{
+  const f=$('bfile').files[0];$('bfile').value='';if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());
+    if(!Array.isArray(d.items)||!Array.isArray(d.months))throw 0;
+    d.items.forEach(([id,i])=>put(id,i));d.months.forEach(([id,m])=>saveMonth(id,m));
+    $('status').textContent='Копия восстановлена.';
+  }catch{$('status').textContent='Это не похоже на копию приложения.'}
+};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
