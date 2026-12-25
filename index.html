@@ -33,6 +33,9 @@ li input.name{width:auto;text-align:left;border:1px solid var(--line);padding:6p
 li input:not(.name){width:68px;text-align:center;padding:6px}
 li>.s{width:42px;padding:0;font-size:20px}
 li>.u{width:46px;padding:0;color:var(--acc)}
+#list li{flex-wrap:wrap}
+#list .name{flex-basis:100%}
+li>.plus{margin-left:auto;padding:0 10px;color:var(--acc)}
 dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);width:min(380px,92vw)}
 dialog label{display:block;margin-bottom:10px;color:var(--mute);font-size:14px}
 dialog label>*{display:block;width:100%;color:var(--ink);margin-top:3px}
@@ -62,11 +65,16 @@ dialog label>*{display:block;width:100%;color:var(--ink);margin-top:3px}
 <label>Остаток<input id="fq" type="number" min="0" step="any"></label>
 <div class="row"><button class="main" id="save">Сохранить</button><button id="close">Отмена</button><button id="del">Удалить</button></div>
 </dialog>
+<dialog id="pdlg">
+<p id="ptitle"></p>
+<label>Сколько добавить (можно 0,5+0,7)<input id="pv" inputmode="text" autocomplete="off"></label>
+<div class="row"><button class="main" id="pok">Приплюсовать</button><button id="pno">Отмена</button></div>
+</dialog>
 <script src="config.js"></script>
 <script src="storage.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const CATS=['Крепкий алкоголь','Ликёры и вермуты','Вино и игристое','Пиво','Безалкогольное','Сиропы и соки','Фрукты и гарниш','Расходники'];
+const CATS=['Крепкий алкоголь','Ликёры и вермуты','Игристое','Белое','Розовое','Красное','Пиво','Безалкогольное','Сиропы и соки','Фрукты и гарниш','Расходники'];
 const items=new Map(), queue={};
 let col=null, ready=false, editId=null;
 const num=v=>Math.max(0,Math.round((parseFloat(v)||0)*100)/100);
@@ -98,7 +106,8 @@ function render(){
     const btn=(t,d)=>{const b=el('button',t,'s');b.setAttribute('aria-label',t+' '+i.name);b.onclick=()=>setQty(id,items.get(id).qty+d);return b};
     const unit=el(liquid?'button':'span',i.unit,'u');
     if(liquid){unit.setAttribute('aria-label','Переключить бутылки и литры: '+i.name);unit.onclick=()=>{const c=items.get(id), toL=c.unit==='бут';put(id,{...c,unit:toL?'л':'бут',qty:Math.round((toL?c.qty*vol:c.qty/vol)*1000)/1000})}}
-    li.append(name,unit,btn('−',-step),inp,btn('+',step));
+    const plus=el('button','Приплюсовать','plus');plus.onclick=()=>openPlus(id);
+    li.append(name,unit,btn('−',-step),inp,btn('+',step),plus);
     return li;
   }));
   $('demo').hidden=!ready||items.size>0;
@@ -112,6 +121,20 @@ function open(id){
   $('dlg').showModal();
 }
 $('add').onclick=()=>open(null);
+let plusId=null;
+function openPlus(id){
+  plusId=id;const i=items.get(id);
+  $('ptitle').textContent=i.name+': сейчас '+String(i.qty).replace('.',',')+' '+i.unit;
+  $('pv').value='';$('pdlg').showModal();$('pv').focus();
+}
+$('pno').onclick=()=>$('pdlg').close();
+$('pok').onclick=()=>{
+  const parts=$('pv').value.replace(/\s/g,'').replace(/,/g,'.').split('+');
+  if(!parts.every(p=>/^(\d+\.?\d*|\.\d+)$/.test(p))){$('pv').focus();return}
+  const i=items.get(plusId);$('pdlg').close();
+  if(i)put(plusId,{...i,qty:Math.round(parts.reduce((a,p)=>a+Number(p),i.qty)*1000)/1000});
+};
+$('pv').onkeydown=e=>{if(e.key==='Enter')$('pok').click()};
 $('close').onclick=()=>$('dlg').close();
 $('save').onclick=()=>{
   const name=$('fn').value.trim();
