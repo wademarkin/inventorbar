@@ -120,7 +120,9 @@ function open(id){
   $('del').hidden=!id;$('del').textContent='Удалить';
   $('dlg').showModal();
 }
-$('add').onclick=()=>open(null);
+$('add').onclick=()=>{open(null);bottle()};
+const bottle=()=>{if(['0.7','0.75'].includes($('fv').value))$('fv').value=['Игристое','Белое','Розовое','Красное'].includes($('fc').value)?0.75:0.7};
+$('fc').onchange=bottle;
 let plusId=null;
 function openPlus(id){
   plusId=id;const i=items.get(id);
@@ -207,7 +209,23 @@ $('bfile').onchange=async()=>{
     const d=JSON.parse(await f.text());
     if(!Array.isArray(d.items)||!Array.isArray(d.months))throw 0;
     d.items.forEach(([id,i])=>put(id,i));d.months.forEach(([id,m])=>saveMonth(id,m));
-    $('status').textContent='Копия восстановлена.';
+    const drop=id=>{items.delete(id);write(id,null)};
+    const find=n=>[...items].filter(([,i])=>i.name===n);
+    for(const [name,others] of d.merge||[]){
+      const all=[name,...others].flatMap(find);if(!all.length)continue;
+      const [id,first]=all[0];let qty=first.qty;
+      for(const [oid,o] of all.slice(1)){
+        const v=o.vol||0.7;
+        qty+=o.unit===first.unit?o.qty:first.unit==='л'?o.qty*v:o.qty/(first.vol||0.7);
+        drop(oid);
+      }
+      put(id,{...first,name,cat:name==='Monin'?CATS.find(c=>c.startsWith('Сиропы')):first.cat,qty:Math.round(qty*1000)/1000});
+    }
+    if(d.vol)[...items].filter(([,i])=>d.vol.cats.includes(i.cat)).forEach(([id,i])=>put(id,{...i,vol:d.vol.v}));
+    (d.add||[]).forEach((i,n)=>{if(!find(i.name).length)put('i'+Date.now()+n,i)});
+    for(const n of d.remove||[])find(n).forEach(([id])=>drop(id));
+    render();
+    $('status').textContent='Готово.';
   }catch{$('status').textContent='Это не похоже на копию приложения.'}
 };
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
